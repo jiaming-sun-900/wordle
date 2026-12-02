@@ -127,6 +127,36 @@ body.duo #duoBar{display:flex}
 .mini{display:grid;gap:calc(2*var(--u))}
 .mr{display:grid;grid-template-columns:repeat(5,calc(11*var(--u)));gap:calc(2*var(--u))}
 .mc{height:calc(11*var(--u));border:1px solid var(--t20);border-radius:2px}
+#tallySide,.oppLblSide,.stShort{display:none}
+.duoSide .stFull{display:none}.duoSide .stShort{display:inline}
+/* Wide screens: the live-match bar leaves the top and becomes a quiet column to the right of the
+   board, top-aligned with it (placed by placeDuoSide(), which measures the free space first).
+   No frame: score, status and the opponent's board are separated by hairlines only. */
+body.duo.duoSide{--u:clamp(.6px,min(100dvh/720,100vw/380),2px)}
+body.duo.duoSide #duoBar{position:fixed;flex-direction:column;align-items:flex-end;justify-content:flex-start;gap:0;width:250px;margin:0;padding:0;border:0;border-radius:0}
+.duoSide #tally,.duoSide .oppLbl{display:none}
+.duoSide #tallySide{display:flex;align-items:flex-start;gap:18px;padding-bottom:20px}
+.duoSide .ts{display:flex;flex-direction:column;align-items:center;gap:2px}
+.duoSide .ts b{font-size:52px;font-weight:500;font-variation-settings:"opsz" 60;line-height:1}
+.duoSide .ts span,.duoSide .oppLblSide{font-size:17px;font-style:italic;color:var(--muted)}
+.duoSide .tsSep{font-size:40px;line-height:1.15;color:var(--t35)}
+.duoSide #duoStatus{flex:none;width:100%;text-align:right;font-size:18px;line-height:1.45;padding:18px 0;position:relative}
+/* Short right-anchored rules set the round apart from the score above and the board below. */
+.duoSide #duoStatus::before,.duoSide #duoStatus::after{content:"";position:absolute;right:0;width:40px;height:1px;background:var(--t35)}
+.duoSide #duoStatus::before{top:0}.duoSide #duoStatus::after{bottom:0}
+.duoSide .oppWrap{flex-direction:column;align-items:flex-end;gap:10px;padding-top:18px}
+.duoSide .oppLblSide{display:block}
+.duoSide .mini{gap:4px}
+.duoSide .mr{grid-template-columns:repeat(5,22px);gap:4px}
+.duoSide .mc{height:22px;border-radius:4px;border-width:1.5px}
+.duoTight #tallySide{padding-bottom:12px}
+.duoTight .ts b{font-size:42px}
+.duoTight .tsSep{font-size:32px}
+.duoTight #duoStatus{padding:12px 0;font-size:17px}
+.duoTight .oppWrap{padding-top:12px;gap:8px}
+.duoTight .mr{grid-template-columns:repeat(5,17px);gap:3px}
+.duoTight .mini{gap:3px}
+.duoTight .mc{height:17px;border-radius:3px}
 .mc.on{border-color:var(--t60)}
 .mc.g{background:var(--green);border-color:transparent}.mc.y{background:var(--amber);border-color:transparent}.mc.x{background:var(--t12);border-color:transparent}
 #board{--bh:min(100cqh - 32*var(--u),(100cqw - 32px)*1.2);height:var(--bh);width:calc(var(--bh)*5/6);display:grid;grid-template-rows:repeat(6,1fr);gap:calc(var(--bh)*.016)}
@@ -365,8 +395,9 @@ body.couch #kb{max-width:calc(540*var(--u));margin:0 auto}
 <div id="play">
 <div id="duoBar">
 <div id="tally">0 <span>you : them</span> 0</div>
+<div id="tallySide"><div class="ts"><b id="tsMe">0</b><span>you</span></div><div class="tsSep">:</div><div class="ts"><b id="tsOpp">0</b><span>them</span></div></div>
 <div id="duoStatus"></div>
-<div class="oppWrap">them<div class="mini" id="mini"></div></div>
+<div class="oppWrap"><span class="oppLbl">them</span><span class="oppLblSide">Their board</span><div class="mini" id="mini"></div></div>
 </div>
 <div id="boardWrap"><div id="board"></div></div>
 <div id="couchWrap">
@@ -502,7 +533,8 @@ let peer=null,conn=null,isHost=false,round=0,opp=null,oppGone=true,waiting=false
 
 const STATS_KEY="wordle-standalone-stats";
 function loadStats(){try{const s=JSON.parse(localStorage.getItem(STATS_KEY));if(s&&Array.isArray(s.dist))return s}catch(e){}return{played:0,wins:0,cur:0,max:0,dist:[0,0,0,0,0,0]}}
-function saveStats(){try{localStorage.setItem(STATS_KEY,JSON.stringify(stats))}catch(e){}}
+const DEMO=/^#demo=/.test(location.hash);
+function saveStats(){if(DEMO)return;try{localStorage.setItem(STATS_KEY,JSON.stringify(stats))}catch(e){}}
 let stats=loadStats();
 
 /* ---------- Theme ---------- */
@@ -989,18 +1021,45 @@ function duoNext(){
   if(isHost)startRound();else{send({t:"next"});toast("Asked the host for the next round")}
 }
 
-function enterDuo(){mode="duo";chal=null;document.body.classList.add("duo");renderDuo()}
+function enterDuo(){mode="duo";chal=null;document.body.classList.add("duo");renderDuo();placeDuoSide()}
+/* Side column on wide screens: try the side layout, then centre the 250px column in the free space
+   between the board's right edge and the window's, top-aligned with the board. Kept only if that
+   space leaves at least 32px either side of the column; otherwise the top bar returns. */
+function placeDuoSide(){
+  const body=document.body,bar=$("duoBar");
+  if(mode!=="duo"){body.classList.remove("duoSide");return}
+  const off=()=>{body.classList.remove("duoSide","duoTight");bar.style.left=bar.style.top=""};
+  // The keyboard is wider than the board, so the column must also clear it: 24px sideways, or end
+  // 16px above it. Try full size, then a compact size, then give up on the side layout.
+  for(const tight of [false,true]){
+    body.classList.add("duoSide");body.classList.toggle("duoTight",tight);
+    const r=board.getBoundingClientRect(),free=innerWidth-r.right;
+    if(innerWidth<900||free<250+64)return off();
+    bar.style.left=Math.round(r.right+(free-250)/2)+"px";bar.style.top=Math.round(r.top)+"px";
+    const d=bar.getBoundingClientRect(),keys=[...kb.querySelectorAll(".key")].map(k=>k.getBoundingClientRect());
+    if(!keys.length)return;
+    const kr=Math.max(...keys.map(k=>k.right)),kt=Math.min(...keys.map(k=>k.top));
+    if(d.left>=kr+24||d.bottom<=kt-16)return;
+  }
+  off();
+}
+new ResizeObserver(()=>{if(mode==="duo")placeDuoSide()}).observe(board);
+// Resize can fire before the new layout settles; place again a beat later so the column never sticks.
+let duoSideT;addEventListener("resize",()=>{if(mode!=="duo")return;placeDuoSide();clearTimeout(duoSideT);duoSideT=setTimeout(placeDuoSide,150)});
 
 function renderDuo(){
   if(mode!=="duo")return;
   $("tally").innerHTML=tally.me+' <span>you : them</span> '+tally.opp;
+  $("tsMe").textContent=tally.me;$("tsOpp").textContent=tally.opp;
   let s;
   if(oppGone)s=isHost?"Waiting for them to join…":"Connecting…";
   else if(waiting)s="Connected. Waiting for the host…";
   else if(!opp)s="Round "+round;
   else if(opp.done)s=opp.win?"They got it in "+opp.res.length:"They missed it";
   else s="Round "+round+" · they're on guess "+(opp.res.length+1);
-  $("duoStatus").textContent=s;
+  const st=$("duoStatus");st.textContent="";
+  const live=!oppGone&&!waiting&&opp&&!opp.done;
+  st.append(el("span","stFull",s),el("span","stShort",live||!opp?"Round "+round:s));
   const m=$("mini");m.innerHTML="";
   for(let r=0;r<6;r++){
     const rr=document.createElement("div");rr.className="mr";
@@ -1052,7 +1111,7 @@ function leaveDuo(){
   try{conn&&conn.close()}catch(e){}
   try{peer&&peer.destroy()}catch(e){}
   peer=conn=null;isHost=false;round=0;opp=null;oppGone=true;waiting=false;shownRound=0;tally={me:0,opp:0};
-  mode="solo";document.body.classList.remove("duo");clearHash();
+  mode="solo";document.body.classList.remove("duo","duoSide","duoTight");$("duoBar").style.left=$("duoBar").style.top="";clearHash();
   $("roomBox").hidden=true;$("leaveBtn").hidden=true;
   const btn=$("createBtn");btn.hidden=false;btn.disabled=false;btn.textContent="Create room";
   closeOverlays();build();
@@ -1400,8 +1459,94 @@ function endCouch(){
   closeOverlays();build();
 }
 
+/* ---------- Demo scenes (development only) ----------
+   index.html#demo=<scene>[.dark|.light] jumps straight to a screen with made-up data: no opponent,
+   no network, no need to play to the end. Real statistics and the saved theme are never written.
+   tools/preview.html shows any scene at phone and laptop size side by side. */
+const DEMO_SCENES={
+  "solo-play":()=>{demoFill("judge",["audio","nudge"],"fu")},
+  "solo-won":()=>{demoFill("judge",["audio","nudge","fudge","judge"]);openStats()},
+  "solo-lost":()=>{demoFill("judge",["audio","nudge","fudge","budge","pudge","mudge"]);openStats()},
+  "challenge":()=>{mode="challenge";chal={s:4};demoFill("snail",["dirty","china","snail"]);openStats()},
+  "duo-play":()=>{demoDuo(false)},
+  "duo-done":()=>{demoDuo(true);openStats()},
+  "couch-play":()=>{demoCouch(false)},
+  "couch-result":()=>{demoCouch(true);openCouchResult()},
+  "watch-player":()=>{demoFill("judge",["audio","nudge"],"fu");demoStream()},
+  "watch-player-chat":()=>{demoFill("judge",["audio","nudge"],"fu");demoStream();openSheet();$("chatInput").blur()},
+  "watch-viewer":()=>{demoViewer()},
+  "together":()=>{demoFill("judge",["audio"]);openDuo()},
+};
+function demoFill(word,gs,typing=""){
+  build(word);
+  for(const g of gs){
+    const res=score(g,word);results.push(res);guesses.push(g);
+    for(let i=0;i<5;i++){const t=$("t"+row+"_"+i);t.textContent=g[i];t.className="tile "+res[i]}
+    res.forEach((x,i)=>paintKey(g[i],x));
+    if(g===word){over=true;won=true;winRow=row;break}
+    row++;
+  }
+  if(!over&&row>=6){over=true;row=5}
+  if(!over)for(let i=0;i<typing.length;i++){b[row][i]=typing[i];const t=$("t"+row+"_"+i);t.textContent=typing[i];t.classList.add("filled")}
+  col=over?0:typing.length;
+  if(over){const ek=kb.querySelector('[data-k="Enter"]');if(ek)ek.textContent="Next";lookup(word)}
+}
+const resOf=(gs,w)=>gs.map(g=>score(g,w).join(""));
+function demoDuo(done){
+  demoFill("judge",done?["audio","nudge","judge"]:["audio","nudge","fudge"],done?"":"bu");
+  enterDuo();round=6;oppGone=false;waiting=false;shownRound=done?0:5;
+  const og=done?["crane","guide","judge"]:["crane","guide"];
+  tally={me:2,opp:2};
+  opp={res:resOf(og,"judge"),row:og.length,c:done?0:3,done,win:done,g:done?og:null};
+  if(done){opp.res=resOf(["crane","guide","glide","judge"],"judge");opp.g=["crane","guide","glide","judge"];checkRound()}
+  renderDuo();requestAnimationFrame(placeDuoSide);
+}
+function demoCouch(finished){
+  mode="couch";chal=null;document.body.classList.add("couch");
+  const g0=finished?["world","brave","broil"]:["world","brave"],g1=["fable","brood"];
+  couch={score:[finished?2:1,1],starter:0,round:4,ans:"broil",turn:finished?0:0,cur:"",busy:false,over:false,winner:null,
+    p:[{rows:[],res:[],keys:{}},{rows:[],res:[],keys:{}}]};
+  build("broil");makeBoard($("cg0"),"a");makeBoard($("cg1"),"b");
+  const rank={x:1,y:2,g:3};
+  [g0,g1].forEach((gs,p)=>gs.forEach((g,r)=>{
+    const res=score(g,"broil"),P=couch.p[p];P.rows.push(g);P.res.push(res);
+    res.forEach((x,i)=>{const t=cTile(p,r,i);t.textContent=g[i];t.className="tile "+x;if(!P.keys[g[i]]||rank[x]>rank[P.keys[g[i]]])P.keys[g[i]]=x});
+  }));
+  if(finished){couch.over=true;couch.winner=0;over=true;won=true;ans="broil";lookup("broil")}
+  else{couch.cur="br";["b","r"].forEach((l,i)=>{const t=cTile(0,2,i);t.textContent=l;t.classList.add("filled")})}
+  couchPaint();
+}
+const DEMO_CHAT=[
+  {kind:"sys",text:"Someone started watching"},
+  {kind:"msg",from:"viewer",sid:"v1",text:"ooh, U and D are both right"},
+  {kind:"msg",from:"player",sid:"player",text:"I know, but what's the first letter"},
+  {kind:"sug",from:"viewer",sid:"v1",word:"judge"},
+];
+function demoStream(){
+  stream={peer:{id:"demo",destroy(){}},viewers:new Map([["v1",{open:true,send(){},close(){}}]])};
+  chatLog=DEMO_CHAT.map(m=>({...m}));unread=1;
+  document.body.classList.add("chatOn");placeChat();
+}
+function demoViewer(){
+  mode="watch";
+  watch={peer:{id:"me",destroy(){}},conn:{open:true,send(){}},g:null,painted:0,overShown:false,ended:false};
+  document.body.classList.add("watching","chatOn");
+  chatLog=DEMO_CHAT.map(m=>({...m,sid:m.sid==="v1"?"me":m.sid}));
+  makeBoard();placeChat();
+  paintFromState({g:1,rows:["audio","nudge"],res:resOf(["audio","nudge"],"judge"),cur:"fu",over:false,won:false});
+}
+function runDemo(name,theme){
+  if(theme)setTheme(theme==="dark");
+  stats={played:23,wins:21,cur:5,max:9,dist:[0,2,6,8,4,1]};
+  const f=DEMO_SCENES[name];
+  if(!f){toast("Unknown demo scene: "+name,3000);build();return}
+  f();toasts.innerHTML="";
+}
+
 function initFromHash(){
   const h=location.hash;
+  const dm=h.match(/^#demo=([\w-]+)(?:\.(dark|light))?$/);
+  if(dm)return runDemo(dm[1],dm[2]);
   let m=h.match(/^#c=([\w-]+)\.([1-6x])$/);
   if(m){
     const w=dec(m[1]);
